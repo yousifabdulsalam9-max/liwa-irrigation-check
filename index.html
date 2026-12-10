@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Liwa Irrigation Check</title>
+<style>
+:root{color-scheme:light;--ink:#192d26;--muted:#50635c;--shade:#ebf0e8;--green:#23664a;--cream:#f8f6ee;--line:#c8d5cc;--alert:#9d420d;--surface:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--cream);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header{background:#173b32;color:white;padding:clamp(24px,7vw,65px) max(5vw,calc((100% - 1080px)/2));border-bottom:6px solid #adbb87}
+h1{font:clamp(2.2rem,6vw,4.3rem)/1.05 Georgia,serif;margin:0 0 .3em;letter-spacing:-.03em}
+header p{margin:0;color:#e1ece5;max-width:55ch}main{max-width:1120px;margin:auto;padding:24px 20px 38px}
+h2{font:1.7rem/1.15 Georgia,serif;margin:0 0 9px}p{margin:0 0 12px}.note,small{color:var(--muted)}
+section,details{background:var(--surface);border:1px solid var(--line);border-radius:13px;padding:clamp(14px,3vw,24px);margin-bottom:16px}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:12px}
+label{display:block;font-weight:650;font-size:.88rem;margin-bottom:4px}button,input,select{font:inherit;border:1px solid #819b8b;border-radius:7px;background:#fff;color:var(--ink);min-height:42px}
+input,select{width:100%;padding:7px 9px}button{cursor:pointer;padding:8px 14px;font-weight:650}
+button.primary{background:var(--green);color:white;border-color:var(--green)}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #bc6319;outline-offset:2px}.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:13px}
+.notice{padding:9px 12px;border-left:4px solid #ad621a;background:#fff4df;color:#67370f;margin:12px 0 0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px;margin:14px 0}
+.stat{padding:9px 12px;background:var(--shade);border-radius:8px;font-size:.85rem}.stat b{display:block;font-size:1.3rem;font-variant-numeric:tabular-nums}
+.measurements{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:8px}
+.card{min-width:0;border:1px solid var(--line);padding:10px;border-radius:9px}.card strong{font-size:1.05rem}.card label{margin-top:8px}.card input{min-height:38px}
+.reading{display:block;font-size:.84rem;min-height:1.4em;margin-top:5px}.flag{color:var(--alert);font-weight:700}
+.plot{display:grid;gap:8px;margin-top:11px}.plot-row{display:grid;grid-template-columns:48px 1fr 100px;gap:10px;align-items:center;font-size:.88rem;font-variant-numeric:tabular-nums}
+.lanes{display:grid;gap:4px}.lane{height:8px;background:#edf1ed;border-radius:9px;overflow:hidden}.bar{height:100%;background:#4c8068;border-radius:9px}.bar.repeat{background:#345e82}.bar.flagged{background:#ac591c}
+.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:.84rem}.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;background:#4c8068;margin-right:5px}.legend span:nth-child(2)::before{background:#345e82}.legend span:nth-child(3)::before{background:#ac591c}
+summary{cursor:pointer;font-weight:700}.details-text{margin-top:10px}.details-text p:last-child{margin-bottom:0}
+</style>
+<header><h1>Liwa Irrigation Check</h1><p>Compare flow along one drip line and repeat the measurement after inspection.</p></header>
+<main>
+<section aria-labelledby="setup-title">
+  <h2 id="setup-title">Set up the check</h2>
+  <div class="controls">
+    <div><label for="scenario">Scenario</label><select id="scenario"><option value="restriction">One low outlet and a retest</option><option value="normal">All outlets near reference</option><option value="downstream">Three downstream outlets low</option><option value="high">One high outlet and a retest</option><option value="field">Manual readings</option></select></div>
+    <div><label for="seconds">Collection time (seconds)</label><input id="seconds" type="number" min="1" max="3600" step="1" value="120"></div>
+    <div><label for="reference">Reference flow (L/h)</label><input id="reference" type="number" min="0.01" max="10000" step="any" value="4"></div>
+    <div><label for="tolerance">Tolerance either side (%)</label><input id="tolerance" type="number" min="0" max="100" step="any" value="20"></div>
+  </div>
+  <p id="mode" class="notice"></p>
+</section>
+<section aria-labelledby="measure-title">
+  <h2 id="measure-title">Outlet readings</h2>
+  <p class="note">Enter millilitres collected over the same interval from comparable outlets. A blank cell is unmeasured. Enter zero only when you observed zero discharge.</p>
+  <div class="measurements" id="measurements"></div>
+</section>
+<section aria-labelledby="review-title">
+  <h2 id="review-title">Review the line</h2>
+  <p id="result" role="status"></p>
+  <div class="stats" id="stats"></div>
+  <div class="legend"><span>First reading</span><span>Repeat reading</span><span>Outside reference range</span></div>
+  <div class="plot" id="plot" aria-label="Before and after flow by outlet"></div>
+  <div class="actions"><button class="primary" id="export" type="button">Export readings as CSV</button></div>
+</section>
+<details><summary>Calculation and field assumptions</summary><div class="details-text">
+  <p>Flow (L/h) = collected volume (mL) × 3.6 ÷ collection time (s). The screening band is the reference flow multiplied by 1 ± tolerance. The default 4 L/h and 20% are illustrative settings. Choose a reference with the farm supervisor for the specific outlet type and expected conditions.</p>
+  <p>Inspect first at the largest relative difference. A series of low readings can guide a check of a shared section. Pressure, outlet type and other operating conditions may affect the pattern. A reading flags a location for investigation. Retest under comparable conditions after work.</p>
+  <p>Preset scenarios use synthetic data. Changes in outlet flows describe the sample, and water savings require separate field evidence. This prototype operates locally in the browser.</p>
+</div></details>
+</main>
+<script>
+'use strict';
+const scenarios = {
+  restriction: { first:[132,128,135,62,129,131], repeat:[null,null,null,126,null,null] },
+  normal: { first:[132,128,135,130,129,131], repeat:[] },
+  downstream: { first:[132,128,135,92,87,80], repeat:[] },
+  high: { first:[132,128,205,130,129,131], repeat:[null,null,134] },
+  field: { first:[], repeat:[] }
+};
+const byId = id => document.getElementById(id);
+const config = ['seconds','reference','tolerance'].map(byId);
+const measurements = byId('measurements');
+const outletName = index => 'A-0' + (index + 1);
+const volumeNumber = input => input.value === '' || !input.validity.valid ? null : input.valueAsNumber;
+const computeFlow = (volume, seconds) => volume === null ? null : volume * 3.6 / seconds;
+const classify = (flow, low, high) => flow === null ? 'Unmeasured' : flow < low ? 'Low flow' : flow > high ? 'High flow' : 'Within range';
+const formatFlow = value => value === null ? '—' : value.toFixed(2);
+const isFlag = status => status === 'Low flow' || status === 'High flow';
+const rows = Array.from({length:6}, (_, index) => {
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = '<strong>' + outletName(index) + '</strong>' +
+    ['First','Repeat'].map(key => {
+      const id = key.toLowerCase() + '-' + index;
+      return '<label for="' + id + '">' + key + ' (mL)</label><input id="' + id +
+        '" type="number" min="0" max="1000000" step="any" inputmode="decimal" aria-label="' +
+        outletName(index) + ' ' + key.toLowerCase() + ' reading in millilitres">';
+    }).join('') + '<span class="reading"></span>';
+  measurements.append(card);
+  return { first:byId('first-' + index), repeat:byId('repeat-' + index), label:card.querySelector('.reading') };
+});
+function getAudit() {
+  const [seconds, reference, tolerance] = config.map(volumeNumber);
+  if ([seconds,reference,tolerance].some(value => value === null)) return null;
+  const low = reference * (1 - tolerance / 100);
+  const high = reference * (1 + tolerance / 100);
+  const points = rows.map((row, index) => {
+    const firstVolume = volumeNumber(row.first);
+    const repeatVolume = volumeNumber(row.repeat);
+    const first = computeFlow(firstVolume, seconds);
+    const repeat = computeFlow(repeatVolume, seconds);
+    return { outlet:outletName(index), firstVolume, repeatVolume, first, repeat,
+      status:classify(first, low, high), repeatStatus:classify(repeat, low, high) };
+  });
+  return { seconds, reference, tolerance, low, high, points };
+}
+function lane(flow, status, top, isRepeat) {
+  const classes = 'bar' + (isRepeat ? ' repeat' : '') + (isFlag(status) ? ' flagged' : '');
+  return '<div class="lane"><div class="' + classes + '" style="width:' + ((flow ?? 0) * 100 / top) + '%"></div></div>';
+}
+function render() {
+  const audit = getAudit();
+  const result = byId('result');
+  const stats = byId('stats');
+  const plot = byId('plot');
+  byId('export').disabled = !audit || !audit.points.some(point => point.first !== null || point.repeat !== null);
+  if (!audit) {
+    result.textContent = 'Enter a valid collection time, reference flow and tolerance.';
+    stats.replaceChildren();
+    plot.replaceChildren();
+    rows.forEach(row => { row.label.textContent = ''; });
+    return;
+  }
+  const {points, low, high, reference} = audit;
+  const measured = points.filter(point => point.first !== null);
+  const flags = measured.filter(point => isFlag(point.status));
+  const firstInspect = [...flags].sort((a,b) => Math.abs(b.first-reference)-Math.abs(a.first-reference))[0];
+  const resolved = flags.filter(point => point.repeatStatus === 'Within range').length;
+  result.textContent = firstInspect
+    ? 'Inspect ' + firstInspect.outlet + ' first · ' + firstInspect.status + '. ' +
+      (firstInspect.repeat === null ? 'Record a repeat measurement after checking it.' :
+      'Repeat ' + formatFlow(firstInspect.repeat) + ' L/h · ' + firstInspect.repeatStatus.toLowerCase() + '.')
+    : measured.length ? 'No first readings outside the configured range.' : 'Enter a first reading to compare it with the reference.';
+  const metrics = [['Reference range', formatFlow(low) + '–' + formatFlow(high) + ' L/h'],
+    ['First readings', measured.length + ' / ' + points.length],['Flagged first readings', flags.length],
+    ['Returned to range on repeat', resolved + ' / ' + flags.length]];
+  stats.innerHTML = metrics.map(([label,value]) => '<div class="stat"><b>' + value + '</b>' + label + '</div>').join('');
+  const scale = Math.max(high, ...points.flatMap(p => [p.first ?? 0, p.repeat ?? 0])) * 1.08;
+  points.forEach((point,index) => {
+    const label = rows[index].label;
+    label.textContent = point.status + (point.repeat === null ? '' : ' · Repeat ' + point.repeatStatus.toLowerCase());
+    label.classList.toggle('flag', isFlag(point.status));
+  });
+  plot.innerHTML = points.map(point => '<div class="plot-row"><strong>' + point.outlet + '</strong><div class="lanes" aria-hidden="true">' +
+    lane(point.first,point.status,scale,false) + lane(point.repeat,point.repeatStatus,scale,true) +
+    '</div><span aria-label="First then repeat litres per hour">' + formatFlow(point.first) + ' / ' + formatFlow(point.repeat) + '</span></div>').join('');
+}
+function loadScenario() {
+  const preset = scenarios[byId('scenario').value];
+  [120,4,20].forEach((value,index) => { config[index].value = value; });
+  rows.forEach((row,index) => {
+    row.first.value = preset.first[index] ?? '';
+    row.repeat.value = preset.repeat[index] ?? '';
+  });
+  byId('mode').textContent = byId('scenario').value === 'field'
+    ? 'Manual mode · Record the farm conditions and compare only like-for-like readings.'
+    : 'Simulation mode · Preset readings are synthetic and may be edited for exploration.';
+  render();
+}
+function exportAudit() {
+  const audit = getAudit();
+  if (!audit) return;
+  const dataType = byId('scenario').value === 'field' ? 'manual' : 'synthetic preset or edited';
+  const csv = ['outlet,data_type,collection_seconds,reference_lph,tolerance_percent,first_ml,first_lph,first_status,repeat_ml,repeat_lph,repeat_status'];
+  audit.points.forEach(p => csv.push([p.outlet,dataType,audit.seconds,audit.reference,audit.tolerance,
+    p.firstVolume ?? '',p.first?.toFixed(2) ?? '',p.status,p.repeatVolume ?? '',p.repeat?.toFixed(2) ?? '',p.repeatStatus].join(',')));
+  const url = URL.createObjectURL(new Blob([csv.join('\r\n')],{type:'text/csv;charset=utf-8'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'liwa-irrigation-readings.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url),1000);
+}
+byId('scenario').addEventListener('change',loadScenario);
+byId('export').addEventListener('click',exportAudit);
+document.querySelector('main').addEventListener('input',event => { if (event.target.tagName === 'INPUT') render(); });
+loadScenario();
+</script>
+</html>
